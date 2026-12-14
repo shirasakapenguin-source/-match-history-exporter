@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { call, toBase64 } from './api.js';
 
 // 0=左側(A〜G列) 1=右側(H〜N列)。シートの「勝利チーム」欄と同じ表記にする
@@ -83,7 +83,6 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
   const names = lay?.blocks[0]; // 名前欄はどのブロックも同じ(=A$3 など)
   const m = ms?.[cur];
   const setM = (next) => setMs(ms.map((x, i) => (i === cur ? next : x)));
@@ -111,10 +110,10 @@ export default function App() {
     for (let i = 0; i < files.length; i++) {
       setMsg(`${i + 1}/${files.length}枚目を読み取り中(10〜30秒ほど)…`);
       try {
-        const d = await call(cfg, 'parse', {
-          image: await toBase64(files[i]), mimeType: 'image/jpeg', stages: lay.stages, weapons: lay.weapons,
-        });
-        out.push(toMatch(d, names));
+        // AIに送る縮小済みのJPEGを、そのまま確認画面のプレビューにも使う
+        const image = await toBase64(files[i]);
+        const d = await call(cfg, 'parse', { image, mimeType: 'image/jpeg', stages: lay.stages, weapons: lay.weapons });
+        out.push({ ...toMatch(d, names), preview: 'data:image/jpeg;base64,' + image });
       } catch (e) {
         throw new Error(`${i + 1}枚目: ${e.message}`);
       }
@@ -207,7 +206,7 @@ export default function App() {
               ))}
             </div>
           )}
-          {previews[cur] && <img className="preview" src={previews[cur]} alt={`${cur + 1}枚目のスクショ`} />}
+          {m.preview && <img className="preview" src={m.preview} alt={`${cur + 1}枚目のスクショ`} />}
 
           <div className="meta">
             <label>
