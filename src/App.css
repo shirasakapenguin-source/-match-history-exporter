@@ -1,0 +1,65 @@
+:root {
+  --bg: #15171e;
+  --panel: #1f222c;
+  --line: #343846;
+  --text: #eceef4;
+  --dim: #9aa0b2;
+  --alpha: #f4d03f; /* シートの色分け: アルファ=黄 */
+  --bravo: #5ec3f0; /* ブラボー=水色 */
+  --warn: #ff8a5c;
+  --accent: #6b5cff;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f3f4f8;
+    --panel: #ffffff;
+    --line: #d5d8e2;
+    --text: #1b1d26;
+    --dim: #5d6377;
+    --warn: #c2410c;
+    color-scheme: light;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 20px 16px 64px; }
+h1 { font: 400 22px/1.3 "Dela Gothic One", "Hiragino Sans", sans-serif; margin: 8px 0 16px; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+
+section, details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+summary { cursor: pointer; font-weight: 700; }
+
+label, .num { display: grid; gap: 4px; font-size: 13px; color: var(--dim); min-width: 0; }
+.field { margin: 10px 0; }
+
+input, select, button { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
+button { cursor: pointer; font-weight: 700; margin-top: 10px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.preview { display: block; max-width: 100%; max-height: 220px; margin: 10px auto 0; border-radius: 8px; }
+.msg { margin: 0 4px 16px; white-space: pre-wrap; }
+.warn { color: var(--warn); margin: 8px 0; }
+
+.meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.meta > :nth-child(-n + 2) { grid-column: 1 / -1; }
+
+.card { background: var(--bg); border: 1px solid var(--line); border-left: 6px solid var(--alpha); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.card.t1 { border-left-color: var(--bravo); }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.who b { background: var(--alpha); color: #15171e; border-radius: 6px; padding: 0 8px; font-size: 13px; }
+.t1 .who b { background: var(--bravo); }
+.game { display: grid; font-weight: 700; }
+.game small { color: var(--dim); font-weight: 400; }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+.nums input { padding: 8px 2px; text-align: center; }
+.nums output { display: block; padding: 8px 0; text-align: center; font-weight: 700; color: var(--text); }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tabs button { width: auto; margin: 0; padding: 6px 12px; }
+.tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
