@@ -86,3 +86,14 @@ details.detail { background: none; border: 0; padding: 0; margin: -8px 4px 16px;
 .spinner { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+
+/* 説明の「閉じる」ボタン */
+button.tip-close { display: block; width: auto; margin: 8px 0 0 auto; padding: 4px 14px; font-size: 13px; }
+
+/* スクショの拡大表示 */
+button.thumb { display: block; width: auto; margin: 10px auto 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.thumb .preview { margin: 0; }
+.hint { margin: 4px 0 8px; text-align: center; font-size: 12px; color: var(--dim); }
+.lightbox { position: fixed; inset: 0; z-index: 40; overflow: auto; -webkit-overflow-scrolling: touch; background: rgba(0, 0, 0, 0.88); padding: 56px 12px 24px; }
+.lightbox img { display: block; width: min(100%, 900px); height: auto; margin: 0 auto; border-radius: 8px; }
+button.lightbox-close { position: fixed; top: 12px; right: 12px; z-index: 41; width: auto; margin: 0; padding: 8px 16px; }

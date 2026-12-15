@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useState } from 'react';
 import { call, toBase64 } from './api.js';
 
 // GASのURL
@@ -19,13 +19,6 @@ const HELP = {
   winner: '勝ったのがアルファかブラボーかを選びます。切り替えると、チーム分けとメンバーの割り当てがやり直されます。',
   minutes: '試合時間の「分」です。結果画面の下に出ている時間(例: 4:03)の、4の部分です。空のままだと、シート側のキル/分などが計算できずエラーになります。',
   seconds: '試合時間の「秒」です。「4:03」なら3です。',
-  who: 'ゲーム内の名前はプラベごとに違うので、シートの固定メンバーのうち誰のリザルトかを選びます。一度選ぶと、同じゲーム内名なら次回から自動で選ばれます。',
-  weapon: 'ブキは画像から読み取れないことが多いので、空のときは手で選びます。選択肢はシートのプルダウンと同じです。',
-  kills: '結果画面に出ている数字そのままです。アシストも含まれています。',
-  assists: 'キルの横の < > の中の数字です。',
-  finish: 'キルからアシストを引いた数字です。自動で計算されるので入力はできません。シートには、シート側の計算式の結果が入ります。',
-  deaths: '結果画面のデスの数字です。',
-  paint: '塗りポイントの数字です(例: 1106p なら 1106)。',
 };
 
 const load = (k, d) => {
@@ -80,16 +73,35 @@ const problemsOf = (m) => [0, 1]
   })
   .map((t) => `${TEAMS[t]}のメンバーが未選択か重複しています(4人そろえてください)`);
 
-// 「?」ボタン。マウスを乗せると表示、タップ/クリックで固定表示(スマホは画面の下に出る)
+// 開いている説明は常に1つだけ(別の説明を開くと、前のは閉じる)
+const HelpCtx = createContext({ open: null, setOpen: () => {} });
+
+// 「?」ボタン。マウスを乗せると表示、タップ/クリックで固定表示(スマホは画面の下に出る)。「閉じる」ボタンでも閉じられる
 function Help({ children }) {
-  const [hover, setHover] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const mouse = (v) => (e) => { if (e.pointerType === 'mouse') setHover(v); };
+  const id = useId();
+  const { open, setOpen } = useContext(HelpCtx);
+  const shown = open?.id === id;
+  const mouse = (enter) => (e) => {
+    if (e.pointerType !== 'mouse') return;
+    setOpen((cur) => {
+      if (enter) return cur?.id === id ? cur : { id, pinned: false };
+      return cur?.id === id && !cur.pinned ? null : cur;
+    });
+  };
   return (
     <span className="help" onPointerEnter={mouse(true)} onPointerLeave={mouse(false)}>
-      <button type="button" className="q" aria-label="ヘルプ" aria-expanded={hover || pinned} onClick={() => setPinned((p) => !p)}>?</button>
-      {(hover || pinned) && (
-        <span role="tooltip" className="tip" onClick={() => setPinned(false)}>{children}</span>
+      <button
+        type="button"
+        className="q"
+        aria-label="ヘルプ"
+        aria-expanded={shown}
+        onClick={() => setOpen((cur) => (cur?.id === id && cur.pinned ? null : { id, pinned: true }))}
+      >?</button>
+      {shown && (
+        <span role="tooltip" className="tip">
+          {children}
+          <button type="button" className="tip-close" onClick={() => setOpen(null)}>閉じる</button>
+        </span>
       )}
     </span>
   );
@@ -128,6 +140,8 @@ export default function App() {
   const [detail, setDetail] = useState(''); // エラーの詳細(折りたたみで表示)
   const [busy, setBusy] = useState(false);
   const [sec, setSec] = useState(0); // 処理中の経過秒数
+  const [helpOpen, setHelpOpen] = useState(null); // 開いている説明 { id, pinned }
+  const [zoom, setZoom] = useState(false); // スクショの拡大表示
 
   // 処理中は経過秒数を数え、ページを閉じようとしたら確認を出す(途中で閉じると読み取り結果が消えるため)
   useEffect(() => {
@@ -138,6 +152,26 @@ export default function App() {
     window.addEventListener('beforeunload', stop);
     return () => { clearInterval(timer); window.removeEventListener('beforeunload', stop); };
   }, [busy]);
+
+  // 説明の外をタップするかEscを押すと、説明を閉じる
+  useEffect(() => {
+    if (!helpOpen) return undefined;
+    const away = (e) => { if (!e.target.closest?.('.help')) setHelpOpen(null); };
+    const esc = (e) => { if (e.key === 'Escape') setHelpOpen(null); };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); };
+  }, [helpOpen]);
+
+  // 拡大表示中は、後ろの画面が動かないようにして、Escで閉じる
+  useEffect(() => {
+    if (!zoom) return undefined;
+    const esc = (e) => { if (e.key === 'Escape') setZoom(false); };
+    document.addEventListener('keydown', esc);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', esc); document.body.style.overflow = prev; };
+  }, [zoom]);
 
   const names = lay?.blocks[0]; // 名前欄はどのブロックも同じ(=A$3 など)
   const m = ms?.[cur];
@@ -268,6 +302,7 @@ export default function App() {
   });
 
   return (
+    <HelpCtx.Provider value={{ open: helpOpen, setOpen: setHelpOpen }}>
     <main>
       <h1>リザルト → スプレッドシート</h1>
 
@@ -279,7 +314,7 @@ export default function App() {
           <li>確認画面で、勝利チーム・メンバー・ブキ・試合時間を確かめて直します</li>
           <li>「シートに書き込む」を押します</li>
         </ol>
-        <p>各項目の横の「?」を押すと(パソコンならマウスを乗せると)、説明が出ます。途中で失敗しても、読み取れた分・書き込めた分は残るので、続きから再開できます。</p>
+        <p>各項目の横の「?」を押すと(パソコンならマウスを乗せると)、説明が出ます。確認画面のスクショは、タップすると拡大できます。途中で失敗しても、読み取れた分・書き込めた分は残るので、続きから再開できます。</p>
       </details>
 
       <details open={!lay}>
@@ -338,7 +373,14 @@ export default function App() {
               ))}
             </div>
           )}
-          {m.preview && <img className="preview" src={m.preview} alt={`${cur + 1}枚目のスクショ`} />}
+          {m.preview && (
+            <>
+              <button type="button" className="thumb" aria-label="スクショを拡大して見る" onClick={() => setZoom(true)}>
+                <img className="preview" src={m.preview} alt={`${cur + 1}枚目のスクショ`} />
+              </button>
+              <p className="hint">タップすると拡大します</p>
+            </>
+          )}
 
           <div className="meta">
             <label>
@@ -358,9 +400,8 @@ export default function App() {
           {m.players
             .map((p, i) => ({ p, i }))
             .sort((a, b) => teamOf(a.p, m.winner) - teamOf(b.p, m.winner) || a.i - b.i)
-            .map(({ p, i }, k) => {
+            .map(({ p, i }) => {
               const t = teamOf(p, m.winner);
-              const h = (key) => (k === 0 ? HELP[key] : undefined); // 「?」は最初のカードにだけ付ける
               return (
                 <div className={`card t${t}`} key={i}>
                   <div className="who">
@@ -370,23 +411,23 @@ export default function App() {
                   </div>
                   <div className="pair">
                     <label>
-                      <Lab text="メンバー" help={h('who')} />
+                      <Lab text="メンバー" />
                       <Select value={p.who} options={[names.alpha, names.bravo][t].filter(Boolean)} onChange={(v) => setP(i, { who: v })} />
                     </label>
                     <label>
-                      <Lab text="ブキ" help={h('weapon')} />
+                      <Lab text="ブキ" />
                       <Select value={p.weapon} options={lay.weapons} blank="未入力" onChange={(v) => setP(i, { weapon: v })} />
                     </label>
                   </div>
                   <div className="nums">
-                    <Num label="キル" help={h('kills')} value={p.kills} onChange={(v) => setP(i, { kills: v })} />
-                    <Num label="アシスト" help={h('assists')} value={p.assists} onChange={(v) => setP(i, { assists: v })} />
+                    <Num label="キル" value={p.kills} onChange={(v) => setP(i, { kills: v })} />
+                    <Num label="アシスト" value={p.assists} onChange={(v) => setP(i, { assists: v })} />
                     <span className="num">
-                      <Lab text="トドメ" help={h('finish')} />
+                      <Lab text="トドメ" />
                       <output>{(num(p.kills) ?? 0) - (num(p.assists) ?? 0)}</output>
                     </span>
-                    <Num label="デス" help={h('deaths')} value={p.deaths} onChange={(v) => setP(i, { deaths: v })} />
-                    <Num label="塗り" help={h('paint')} value={p.paint} onChange={(v) => setP(i, { paint: v })} />
+                    <Num label="デス" value={p.deaths} onChange={(v) => setP(i, { deaths: v })} />
+                    <Num label="塗り" value={p.paint} onChange={(v) => setP(i, { paint: v })} />
                   </div>
                 </div>
               );
@@ -403,6 +444,13 @@ export default function App() {
           </button>
         </section>
       )}
+      {zoom && m?.preview && (
+        <div className="lightbox" role="dialog" aria-modal="true" aria-label="スクショの拡大表示" onClick={() => setZoom(false)}>
+          <button type="button" className="lightbox-close" autoFocus onClick={() => setZoom(false)}>閉じる</button>
+          <img src={m.preview} alt={`${cur + 1}枚目のスクショ(拡大)`} onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
     </main>
+    </HelpCtx.Provider>
   );
 }
