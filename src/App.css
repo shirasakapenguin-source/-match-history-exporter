@@ -98,3 +98,7 @@ button.thumb { display: block; width: auto; margin: 10px auto 0; padding: 0; bor
 .lightbox { position: fixed; inset: 0; z-index: 40; overflow: auto; -webkit-overflow-scrolling: touch; background: rgba(0, 0, 0, 0.88); padding: 56px 12px 24px; }
 .lightbox img { display: block; width: min(100%, 900px); height: auto; margin: 0 auto; border-radius: 8px; }
 button.lightbox-close { position: fixed; top: 12px; right: 12px; z-index: 41; width: auto; margin: 0; padding: 8px 16px; }
+
+/* メンバー名の設定 */
+.namegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+input:disabled { opacity: 0.6; }

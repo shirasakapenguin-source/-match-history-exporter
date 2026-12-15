@@ -2,7 +2,7 @@
 const SHOWN_AS_IS = /合言葉|シートが見つかりません|許可されていません|ブロックが見つかりません|AI_API_KEY|設定を全部/;
 
 // スプレッドシートを触る操作。ここで起きたエラーは、シート側の原因として扱う
-const SHEET_ACTIONS = ['layout', 'write', 'addBlocks'];
+const SHEET_ACTIONS = ['layout', 'write', 'addBlocks', 'setNames'];
 
 const apiError = (message, shown, detail = message) => Object.assign(new Error(message), { userFacing: shown, detail });
 
@@ -40,6 +40,7 @@ export async function call(cfg, action, extra = {}) {
     throw apiError('通信に失敗しました。電波の状態を確認して、時間をおいて再度お試しください。', true, String(e));
   }
   if (!json.ok) {
+    if (/不明な操作/.test(json.error)) throw apiError('GASが古いようです。最新の Code.gs を貼り付けて、新しいバージョンをデプロイしてください。', true, json.error);
     if (SHOWN_AS_IS.test(json.error)) throw apiError(json.error, true);
     if (SHEET_ACTIONS.includes(action)) throw apiError(sheetMessage(json.error), true, json.error);
     throw apiError(json.error, false); // AI側のエラー。画面では定型文にして、詳細だけ残す

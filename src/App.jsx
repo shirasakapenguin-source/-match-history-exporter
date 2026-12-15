@@ -19,6 +19,7 @@ const HELP = {
   winner: '勝ったのがアルファかブラボーかを選びます。切り替えると、チーム分けとメンバーの割り当てがやり直されます。',
   minutes: '試合時間の「分」です。結果画面の下に出ている時間(例: 4:03)の、4の部分です。空のままだと、シート側のキル/分などが計算できずエラーになります。',
   seconds: '試合時間の「秒」です。「4:03」なら3です。',
+  names: 'シートの名前欄が空のときに、ここで名前を決めます。決めた名前は、確認画面の「メンバー」の選択肢になります。シートに書き込みたいときは、下のボタンを押してください(すでに入っている名前や数式は変えません)。',
 };
 
 const load = (k, d) => {
@@ -166,6 +167,7 @@ export default function App() {
   const [sec, setSec] = useState(0); // 処理中の経過秒数
   const [helpOpen, setHelpOpen] = useState(null); // 開いている説明 { id, pinned }
   const [zoom, setZoom] = useState(false); // スクショの拡大表示
+  const [local, setLocal] = useState(() => load('localNames', { alpha: ['', '', '', ''], bravo: ['', '', '', ''] })); // アプリ側で決めた名前
 
   // 処理中は経過秒数を数え、ページを閉じようとしたら確認を出す(途中で閉じると読み取り結果が消えるため)
   useEffect(() => {
@@ -197,7 +199,15 @@ export default function App() {
     return () => { document.removeEventListener('keydown', esc); document.body.style.overflow = prev; };
   }, [zoom]);
 
-  const names = lay?.blocks[0]; // 名前欄はどのブロックも同じ(=A$3 など)
+  // 名前欄はどのブロックも同じ(=A$3 など)なので、最初のブロックを使う。シートが空の枠は、アプリ側で決めた名前で埋める
+  const base = lay?.blocks[0];
+  const names = base && {
+    alpha: base.alpha.map((n, i) => n || local.alpha[i] || ''),
+    bravo: base.bravo.map((n, i) => n || local.bravo[i] || ''),
+  };
+  const hasBlank = base && [...base.alpha, ...base.bravo].some((n) => !n); // シートの名前欄に空の枠がある
+  const unnamed = names && [...names.alpha, ...names.bravo].some((n) => !n); // アプリ側で決めても、まだ空の枠がある
+  const fillable = base && ['alpha', 'bravo'].some((k) => base[k].some((n, i) => !n && local[k][i]));
   const m = ms?.[cur];
   const setM = (next) => setMs(ms.map((x, i) => (i === cur ? next : x)));
   const unread = files.length - (ms?.length ?? 0);
@@ -228,6 +238,27 @@ export default function App() {
       return `${d.blocks.length}試合分のブロックを読み込みました`;
     } catch (e) {
       return fail(e, 'シートの読み込みに失敗しました。設定を確かめて、時間をおいて再度お試しください。');
+    }
+  });
+
+  const setNameSlot = (key, i, v) => {
+    const next = { ...local, [key]: local[key].map((x, j) => (j === i ? v : x)) };
+    setLocal(next);
+    save('localNames', next);
+  };
+
+  // アプリ側で決めた名前を、シートの空の名前欄にも書き込む(GASは、値や数式が入っているセルを変えない)
+  const writeNames = () => run('名前をシートに書き込み中', async () => {
+    try {
+      const d = await call(cfg, 'setNames', {
+        alpha: base.alpha.map((n, i) => (n ? '' : local.alpha[i])),
+        bravo: base.bravo.map((n, i) => (n ? '' : local.bravo[i])),
+      });
+      setLay(d);
+      return `${d.written}個の名前をシートに書き込みました` +
+        (d.skipped.length ? `\n${d.skipped.join('、')} には値か数式が入っているため、書き込んでいません。` : '');
+    } catch (e) {
+      return fail(e, '名前の書き込みに失敗しました。時間をおいて再度お試しください。');
     }
   });
 
@@ -352,6 +383,24 @@ export default function App() {
         <button disabled={busy} onClick={loadSheet}>シートを読み込む</button>
       </details>
 
+      {lay && hasBlank && (
+        <section>
+          <h2><Lab text="メンバー名の設定" help={HELP.names} /></h2>
+          <p className="msg">シートの名前欄に、空の枠があります。ここで名前を入れると、確認画面の「メンバー」で選べるようになります。</p>
+          {[['アルファ', 'alpha'], ['ブラボー', 'bravo']].map(([label, key]) => (
+            <div key={key} className="namegrid">
+              {base[key].map((n, i) => (
+                <label key={i}>
+                  {label} {i + 1}
+                  <input value={n || local[key][i]} disabled={!!n} placeholder="名前" onChange={(e) => setNameSlot(key, i, e.target.value)} />
+                </label>
+              ))}
+            </div>
+          ))}
+          <button disabled={busy || !fillable} onClick={writeNames}>空の名前欄に、シートにも書き込む</button>
+        </section>
+      )}
+
       {lay && (
         <section>
           <label className="field">
@@ -462,6 +511,7 @@ export default function App() {
       {ms && (
         <section>
           {unread > 0 && <p className="msg">読み取り済みの{ms.length}試合分だけ、先に書き込むこともできます(残りの{unread}枚は未読み取りのまま残ります)。</p>}
+          {unnamed && <p className="warn">メンバー名が空の枠があります。上の「メンバー名の設定」で入力してください。</p>}
           {problems.map((t) => <p className="warn" key={t}>{t}</p>)}
           <button className="primary" disabled={busy || problems.length > 0} onClick={write}>
             {plan ? `書き込みを続ける(あと${ms.filter((x) => !x.written).length}試合)` : `${ms.length}試合分をシートに書き込む`}

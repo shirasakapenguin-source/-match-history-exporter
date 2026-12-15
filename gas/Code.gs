@@ -26,7 +26,7 @@ function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
     if (!prop_('TOKEN') || req.token !== prop_('TOKEN')) throw new Error('合言葉が違います');
-    const fn = { layout: layout_, parse: parse_, write: write_, addBlocks: addBlocks_ }[req.action];
+    const fn = { layout: layout_, parse: parse_, write: write_, addBlocks: addBlocks_, setNames: setNames_ }[req.action];
     if (!fn) throw new Error('不明な操作です: ' + req.action);
     return json_({ ok: true, data: fn(req) });
   } catch (err) {
@@ -264,4 +264,41 @@ function touches_(f, last, end) {
     if (r >= last && r <= end) return true;
   }
   return false;
+}
+
+// シートの名前欄(最初のブロック)の、空のセルにだけ名前を書き込む。値や数式が入っているセルは変えない
+function setNames_(req) {
+  const sh = sheet_(req);
+  const skipped = [];
+  let written = 0;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const first = blocksOf_(sh)[0];
+    if (!first) throw new Error('試合ブロックが見つかりません(B列に「ステージ」がある行が必要です)');
+    const top = first.row + C.firstPlayer;
+    [[C.left.name, req.alpha], [C.right.name, req.bravo]].forEach(function (pair) {
+      (pair[1] || []).forEach(function (name, i) {
+        if (!name) return;
+        const cell = sh.getRange(top + i, pair[0]);
+        if (cell.getFormula() !== '' || cell.getValue() !== '') {
+          skipped.push(cell.getA1Notation());
+          return;
+        }
+        try {
+          cell.setValue(name);
+          written += 1;
+        } catch (e) {
+          throw new Error('セル ' + cell.getA1Notation() + ' に書き込めません: ' + e.message);
+        }
+      });
+    });
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  const out = layout_(req);
+  out.written = written;
+  out.skipped = skipped;
+  return out;
 }
