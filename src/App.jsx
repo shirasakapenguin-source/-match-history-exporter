@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { call, toBase64 } from './api.js';
 
 // GASのURL
@@ -76,11 +76,34 @@ const problemsOf = (m) => [0, 1]
 // 開いている説明は常に1つだけ(別の説明を開くと、前のは閉じる)
 const HelpCtx = createContext({ open: null, setOpen: () => {} });
 
-// 「?」ボタン。マウスを乗せると表示、タップ/クリックで固定表示(スマホは画面の下に出る)。「閉じる」ボタンでも閉じられる
+// 「?」ボタン。マウスを乗せると表示、タップ/クリックで固定表示。「?」を指す吹き出しで出る
 function Help({ children }) {
   const id = useId();
   const { open, setOpen } = useContext(HelpCtx);
   const shown = open?.id === id;
+  const btn = useRef(null);
+  const tip = useRef(null);
+  const [pos, setPos] = useState({ dx: 0, ax: 14, up: false });
+
+  // 吹き出しが画面からはみ出さないように位置を決める。矢印は、いつも「?」を指す
+  const place = () => {
+    if (!btn.current || !tip.current) return;
+    const b = btn.current.getBoundingClientRect();
+    const w = tip.current.offsetWidth;
+    const h = tip.current.offsetHeight;
+    const vw = document.documentElement.clientWidth;
+    const left = Math.max(8, Math.min(b.left, vw - w - 8));
+    const fitsBelow = b.bottom + 10 + h <= window.innerHeight - 88; // 下の88pxは、処理中の表示が出る場所
+    const fitsAbove = b.top - 10 - h >= 8;
+    setPos({ dx: left - b.left, ax: b.left + b.width / 2 - left, up: !fitsBelow && fitsAbove });
+  };
+  useLayoutEffect(() => {
+    if (!shown) return undefined;
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [shown]);
+
   const mouse = (enter) => (e) => {
     if (e.pointerType !== 'mouse') return;
     setOpen((cur) => {
@@ -91,6 +114,7 @@ function Help({ children }) {
   return (
     <span className="help" onPointerEnter={mouse(true)} onPointerLeave={mouse(false)}>
       <button
+        ref={btn}
         type="button"
         className="q"
         aria-label="ヘルプ"
@@ -98,7 +122,7 @@ function Help({ children }) {
         onClick={() => setOpen((cur) => (cur?.id === id && cur.pinned ? null : { id, pinned: true }))}
       >?</button>
       {shown && (
-        <span role="tooltip" className="tip">
+        <span ref={tip} role="tooltip" className={`tip${pos.up ? ' up' : ''}`} style={{ left: pos.dx, '--ax': `${pos.ax}px` }}>
           {children}
           <button type="button" className="tip-close" onClick={() => setOpen(null)}>閉じる</button>
         </span>

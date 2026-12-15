@@ -68,10 +68,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .lab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .help { position: relative; display: inline-block; }
 button.q { width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; color: var(--dim); }
-.tip { position: absolute; z-index: 20; left: 0; top: calc(100% + 6px); width: min(280px, 80vw); padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.5; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
-@media (max-width: 600px) {
-  .tip { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; }
-}
+/* 吹き出し。処理中の表示(z-index: 30)より前に出す。位置と矢印の向きはJSで決める */
+.tip { position: absolute; z-index: 60; left: 0; top: calc(100% + 10px); width: min(280px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.5; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.tip::before { content: ""; position: absolute; top: -6px; left: var(--ax, 14px); width: 10px; height: 10px; background: var(--panel); border-left: 1px solid var(--accent); border-top: 1px solid var(--accent); transform: translateX(-50%) rotate(45deg); }
+.tip.up { top: auto; bottom: calc(100% + 10px); }
+.tip.up::before { top: auto; bottom: -6px; border: 0; border-right: 1px solid var(--accent); border-bottom: 1px solid var(--accent); }
 
 /* 使い方・エラーの詳細 */
 .guide ol { margin: 8px 0 0; padding-left: 20px; }
