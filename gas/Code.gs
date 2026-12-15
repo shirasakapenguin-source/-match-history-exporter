@@ -151,7 +151,14 @@ function write_(req) {
   lock.waitLock(20000);
   try {
     const put = (row, col, v) => {
-      if (v !== null && v !== undefined && v !== '') sh.getRange(row, col).setValue(v);
+      if (v === null || v === undefined || v === '') return;
+      const cell = sh.getRange(row, col);
+      try {
+        cell.setValue(v);
+      } catch (e) {
+        // 保護されたセルなどで失敗したとき、どのセルかを画面に伝える
+        throw new Error('セル ' + cell.getA1Notation() + ' に書き込めません: ' + e.message);
+      }
     };
     put(r, C.stage, m.stage);
     put(r, C.winner, m.winner);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { call, toBase64 } from './api.js';
 
 // GASのURL
@@ -127,6 +127,17 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const [detail, setDetail] = useState(''); // エラーの詳細(折りたたみで表示)
   const [busy, setBusy] = useState(false);
+  const [sec, setSec] = useState(0); // 処理中の経過秒数
+
+  // 処理中は経過秒数を数え、ページを閉じようとしたら確認を出す(途中で閉じると読み取り結果が消えるため)
+  useEffect(() => {
+    if (!busy) return undefined;
+    setSec(0);
+    const timer = setInterval(() => setSec((n) => n + 1), 1000);
+    const stop = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', stop);
+    return () => { clearInterval(timer); window.removeEventListener('beforeunload', stop); };
+  }, [busy]);
 
   const names = lay?.blocks[0]; // 名前欄はどのブロックも同じ(=A$3 など)
   const m = ms?.[cur];
@@ -303,7 +314,13 @@ export default function App() {
         </section>
       )}
 
-      {msg && <p className="msg" role="status">{msg}</p>}
+      {busy && (
+        <div className="working" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span>{msg || '処理中…'}<small>({sec}秒)</small></span>
+        </div>
+      )}
+      {!busy && msg && <p className="msg" role="status">{msg}</p>}
       {detail && (
         <details className="detail">
           <summary>エラーの詳細</summary>
