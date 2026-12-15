@@ -8,6 +8,26 @@ const GAS_URL = 'https://script.google.com/macros/s/AKfycbx-c2hqHPVB3fqW1ibeF1cf
 const TEAMS = ['アルファ', 'ブラボー'];
 const BLOCK_ROWS = 6; // 1試合ブロックの行数(GASの blockRows と同じ)
 
+// 各入力欄の横の「?」に出すヘルプ
+const HELP = {
+  token: 'GASのスクリプトプロパティ「TOKEN」に入れた合言葉です。このブラウザの中にだけ保存されます。',
+  url: '書き込み先のスプレッドシートのURLです。ブラウザのアドレス欄からコピーして貼ります。GASを作ったGoogleアカウントが編集できるシートにしてください。',
+  sheet: 'シートの下に並んでいるタブの名前です(例: 第1回)。まったく同じ文字で入力してください。',
+  start: 'スクショ1枚につき1試合ずつ、ここで選んだ試合から順に書き込みます。「入力済み」を選ぶと上書きされます。ブロックが足りない分は、末尾に自動で追加されます。',
+  files: 'バトル結果画面のスクリーンショットを選びます。複数選べて、1枚が1試合分です。ギャラリーなど、端末に保存されている画像から選んでください。',
+  stage: 'AIが読み取ったステージです。違っていたら選び直してください。選択肢はシートのプルダウンと同じです。',
+  winner: '勝ったのがアルファかブラボーかを選びます。切り替えると、チーム分けとメンバーの割り当てがやり直されます。',
+  minutes: '試合時間の「分」です。結果画面の下に出ている時間(例: 4:03)の、4の部分です。空のままだと、シート側のキル/分などが計算できずエラーになります。',
+  seconds: '試合時間の「秒」です。「4:03」なら3です。',
+  who: 'ゲーム内の名前はプラベごとに違うので、シートの固定メンバーのうち誰のリザルトかを選びます。一度選ぶと、同じゲーム内名なら次回から自動で選ばれます。',
+  weapon: 'ブキは画像から読み取れないことが多いので、空のときは手で選びます。選択肢はシートのプルダウンと同じです。',
+  kills: '結果画面に出ている数字そのままです。アシストも含まれています。',
+  assists: 'キルの横の < > の中の数字です。',
+  finish: 'キルからアシストを引いた数字です。自動で計算されるので入力はできません。シートには、シート側の計算式の結果が入ります。',
+  deaths: '結果画面のデスの数字です。',
+  paint: '塗りポイントの数字です(例: 1106p なら 1106)。',
+};
+
 const load = (k, d) => {
   try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; }
 };
@@ -60,6 +80,23 @@ const problemsOf = (m) => [0, 1]
   })
   .map((t) => `${TEAMS[t]}のメンバーが未選択か重複しています(4人そろえてください)`);
 
+// 「?」ボタン。マウスを乗せると表示、タップ/クリックで固定表示(スマホは画面の下に出る)
+function Help({ children }) {
+  const [hover, setHover] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const mouse = (v) => (e) => { if (e.pointerType === 'mouse') setHover(v); };
+  return (
+    <span className="help" onPointerEnter={mouse(true)} onPointerLeave={mouse(false)}>
+      <button type="button" className="q" aria-label="ヘルプ" aria-expanded={hover || pinned} onClick={() => setPinned((p) => !p)}>?</button>
+      {(hover || pinned) && (
+        <span role="tooltip" className="tip" onClick={() => setPinned(false)}>{children}</span>
+      )}
+    </span>
+  );
+}
+
+const Lab = ({ text, help }) => <span className="lab">{text}{help && <Help>{help}</Help>}</span>;
+
 const Select = ({ value, options, onChange, blank = '未選択' }) => (
   <select value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
     <option value="">{blank}</option>
@@ -69,9 +106,9 @@ const Select = ({ value, options, onChange, blank = '未選択' }) => (
   </select>
 );
 
-const Num = ({ label, value, onChange }) => (
+const Num = ({ label, help, value, onChange }) => (
   <label className="num">
-    {label}
+    <Lab text={label} help={help} />
     <input type="number" inputMode="numeric" min="0" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
   </label>
 );
@@ -84,19 +121,29 @@ export default function App() {
   const [lay, setLay] = useState(null); // シートの構成(試合ブロック、ステージ・ブキの候補)
   const [row, setRow] = useState(null); // 書き込みを始めるブロックの先頭行。'end' なら末尾に新しく追加
   const [files, setFiles] = useState([]);
-  const [ms, setMs] = useState(null); // 読み取り結果。スクショ1枚=1試合
+  const [ms, setMs] = useState(null); // 読み取り結果。スクショ1枚=1試合。途中で失敗しても、読み取れた分は残る
+  const [plan, setPlan] = useState(null); // 書き込み先の行(途中で失敗したときの、やり直し用)
   const [cur, setCur] = useState(0); // 確認画面で開いている試合
   const [msg, setMsg] = useState('');
+  const [detail, setDetail] = useState(''); // エラーの詳細(折りたたみで表示)
   const [busy, setBusy] = useState(false);
 
   const names = lay?.blocks[0]; // 名前欄はどのブロックも同じ(=A$3 など)
   const m = ms?.[cur];
   const setM = (next) => setMs(ms.map((x, i) => (i === cur ? next : x)));
+  const unread = files.length - (ms?.length ?? 0);
+
+  // エラーの詳細を控えて、画面に出す文を返す。自分で直せるエラーはそのまま、それ以外は定型文
+  const fail = (e, fallback) => {
+    setDetail(e.detail ?? e.message ?? String(e));
+    return e.userFacing ? e.message : fallback;
+  };
 
   const run = async (label, fn) => {
     setBusy(true);
+    setDetail('');
     if (label) setMsg(label + '…');
-    try { setMsg((await fn()) || ''); } catch (e) { setMsg('エラー: ' + e.message); }
+    try { setMsg((await fn()) || ''); } catch (e) { setMsg(fail(e, '処理に失敗しました。時間をおいて再度お試しください。')); }
     setBusy(false);
   };
   const pick = (d) => {
@@ -106,23 +153,40 @@ export default function App() {
 
   const loadSheet = () => run('シートを読み込み中', async () => {
     save('cfg', cfg);
-    const d = await call(cfg, 'layout');
-    pick(d);
-    return `${d.blocks.length}試合分のブロックを読み込みました`;
+    try {
+      const d = await call(cfg, 'layout');
+      pick(d);
+      return `${d.blocks.length}試合分のブロックを読み込みました`;
+    } catch (e) {
+      return fail(e, 'シートの読み込みに失敗しました。設定を確かめて、時間をおいて再度お試しください。');
+    }
   });
 
+  // 読み取り済みの分(ms)は残して、続きから読む。失敗したらそこで止めて、そこまでの結果を使えるようにする
   const readImages = () => run('', async () => {
-    const out = [];
-    for (let i = 0; i < files.length; i++) {
+    const out = ms ? [...ms] : [];
+    for (let i = out.length; i < files.length; i++) {
       setMsg(`${i + 1}/${files.length}枚目を読み取り中(10〜30秒ほど)…`);
+      let reason;
       try {
+        let image;
+        try {
+          image = await toBase64(files[i]);
+        } catch (e) {
+          throw Object.assign(new Error('画像を開けませんでした。ギャラリーなどから選び直してください。'), { userFacing: true, detail: String(e) });
+        }
         // AIに送る縮小済みのJPEGを、そのまま確認画面のプレビューにも使う
-        const image = await toBase64(files[i]);
         const d = await call(cfg, 'parse', { image, mimeType: 'image/jpeg', stages: lay.stages, weapons: lay.weapons });
         out.push({ ...toMatch(d, names), preview: 'data:image/jpeg;base64,' + image });
+        continue;
       } catch (e) {
-        throw new Error(`${i + 1}枚目: ${e.message}`);
+        reason = fail(e, 'AIが読み取りに失敗しました。時間をおいて再度お試しください。');
       }
+      setMs(out.length ? out : null);
+      setCur(0);
+      const upTo = out.length === 1 ? '1枚目' : `1〜${out.length}枚目`;
+      return `${i + 1}枚目: ${reason}` +
+        (out.length ? `\n${upTo}は読み取り済みです。時間をおいて「続きを読み取る」を押すか、読み取れた分だけ先に書き込めます。` : '');
     }
     setMs(out);
     setCur(0);
@@ -134,45 +198,84 @@ export default function App() {
 
   const problems = ms ? ms.flatMap((x, i) => problemsOf(x).map((t) => `${i + 1}試合目: ${t}`)) : [];
 
+  // 書き込み済みの試合は印を付けて、途中で失敗しても、もう一度押すと失敗した試合から続きを書き込む
   const write = () => run('', async () => {
-    const start = row === 'end' ? lay.blocks.length : lay.blocks.findIndex((b) => b.row === row);
-    const need = start + ms.length - lay.blocks.length; // 足りないブロック数
-    const over = lay.blocks.slice(start, start + ms.length).filter((b) => b.filled).length;
-    const notes = [];
-    if (need > 0) notes.push(`末尾に${need}試合分(${need * BLOCK_ROWS}行)のブロックを追加し、「本日の戦績」の数式も更新します。`);
-    if (over) notes.push(`入力済みのブロックが${over}個あり、上書きされます。`);
-    if (notes.length && !window.confirm(notes.join('\n') + '\n\n先にシートのコピーを取っておくと安心です。続けますか?')) return '中止しました';
+    let p = plan;
+    if (!p) {
+      const start = row === 'end' ? lay.blocks.length : lay.blocks.findIndex((b) => b.row === row);
+      const need = start + ms.length - lay.blocks.length; // 足りないブロック数
+      const over = lay.blocks.slice(start, start + ms.length).filter((b) => b.filled).length;
+      const notes = [];
+      if (need > 0) notes.push(`末尾に${need}試合分(${need * BLOCK_ROWS}行)のブロックを追加し、「本日の戦績」の数式も更新します。`);
+      if (over) notes.push(`入力済みのブロックが${over}個あり、上書きされます。`);
+      if (notes.length && !window.confirm(notes.join('\n') + '\n\n先にシートのコピーを取っておくと安心です。続けますか?')) return '中止しました';
 
-    let l = lay;
-    let warnings = [];
-    if (need > 0) {
-      setMsg('ブロックを追加中…');
-      l = await call(cfg, 'addBlocks', { count: need });
-      warnings = l.warnings;
+      let l = lay;
+      let warnings = [];
+      if (need > 0) {
+        setMsg('ブロックを追加中…');
+        try {
+          l = await call(cfg, 'addBlocks', { count: need });
+          warnings = l.warnings;
+        } catch (e) {
+          return fail(e, 'ブロックの追加に失敗しました。シートの末尾に空のブロックが追加されていないか確認してから、もう一度お試しください。');
+        }
+      }
+      p = { rows: ms.map((_, i) => l.blocks[start + i].row), warnings };
+      setPlan(p);
     }
+
+    let wrote = ms.filter((x) => x.written).length;
     for (let i = 0; i < ms.length; i++) {
+      if (ms[i].written) continue;
       setMsg(`${i + 1}/${ms.length}試合目を書き込み中…`);
-      await call(cfg, 'write', { row: l.blocks[start + i].row, match: toPayload(ms[i], names) });
+      try {
+        await call(cfg, 'write', { row: p.rows[i], match: toPayload(ms[i], names) });
+      } catch (e) {
+        const reason = fail(e, '書き込みに失敗しました。時間をおいて再度お試しください。');
+        return `${i + 1}試合目: ${reason}` +
+          (wrote ? `\n${wrote}試合分は書き込み済みです。` : '') +
+          '\nもう一度「書き込みを続ける」を押すと、失敗した試合から続きを書き込みます。';
+      }
+      wrote += 1;
+      setMs((now) => now.map((x, j) => (j === i ? { ...x, written: true } : x)));
     }
+
     const alias = load('alias', {});
-    ms.forEach((x) => x.players.forEach((p) => { if (p.who && p.name) alias[p.name] = p.who; }));
+    ms.forEach((x) => x.players.forEach((pl) => { if (pl.who && pl.name) alias[pl.name] = pl.who; }));
     save('alias', alias);
-    pick(await call(cfg, 'layout'));
+    const rest = files.slice(ms.length); // 読み取れなかった分は残す
     setMs(null);
-    setFiles([]);
+    setPlan(null);
+    setFiles(rest);
+    let tail = '';
+    try { pick(await call(cfg, 'layout')); } catch { tail = '\nシートの再読み込みに失敗しました。もう一度「シートを読み込む」を押してください。'; }
     return `${ms.length}試合分を書き込みました` +
-      (warnings.length ? '\n\n自動で更新できなかった数式があります。手で確認してください:\n' + warnings.join('\n') : '');
+      (rest.length ? `\n残り${rest.length}枚は未読み取りです。「読み取る」を押して続けてください。` : '') +
+      tail +
+      (p.warnings.length ? '\n\n自動で更新できなかった数式があります。手で確認してください:\n' + p.warnings.join('\n') : '');
   });
 
   return (
     <main>
       <h1>リザルト → スプレッドシート</h1>
 
+      <details className="guide">
+        <summary>使い方</summary>
+        <ol>
+          <li>「設定」を入力して、「シートを読み込む」を押します</li>
+          <li>スクショを選んで、「読み取る」を押します(複数枚OK。1枚が1試合分)</li>
+          <li>確認画面で、勝利チーム・メンバー・ブキ・試合時間を確かめて直します</li>
+          <li>「シートに書き込む」を押します</li>
+        </ol>
+        <p>各項目の横の「?」を押すと(パソコンならマウスを乗せると)、説明が出ます。途中で失敗しても、読み取れた分・書き込めた分は残るので、続きから再開できます。</p>
+      </details>
+
       <details open={!lay}>
         <summary>設定</summary>
-        {[['token', '合言葉'], ['url', 'スプレッドシートのURL'], ['sheet', 'シート名(例: 第1回)']].map(([k, label]) => (
+        {[['token', '合言葉', HELP.token], ['url', 'スプレッドシートのURL', HELP.url], ['sheet', 'シート名(例: 第1回)', HELP.sheet]].map(([k, label, help]) => (
           <label key={k} className="field">
-            {label}
+            <Lab text={label} help={help} />
             <input type={k === 'token' ? 'password' : 'text'} value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} />
           </label>
         ))}
@@ -182,7 +285,7 @@ export default function App() {
       {lay && (
         <section>
           <label className="field">
-            書き込みを始める試合
+            <Lab text="書き込みを始める試合" help={HELP.start} />
             <select value={row ?? ''} onChange={(e) => setRow(e.target.value === 'end' ? 'end' : Number(e.target.value))}>
               {lay.blocks.map((b, i) => (
                 <option key={b.row} value={b.row}>{i + 1}試合目({b.row}行目〜){b.filled ? ' 入力済み' : ' 空き'}</option>
@@ -191,24 +294,30 @@ export default function App() {
             </select>
           </label>
           <label className="field">
-            リザルトのスクショ(複数選べます。1枚が1試合分)
-            <input type="file" accept="image/*" multiple onChange={(e) => { setFiles([...e.target.files]); setMs(null); }} />
+            <Lab text="リザルトのスクショ(複数選べます。1枚が1試合分)" help={HELP.files} />
+            <input type="file" accept="image/*" multiple onChange={(e) => { setFiles([...e.target.files]); setMs(null); setPlan(null); }} />
           </label>
-          <button disabled={busy || !files.length} onClick={readImages}>
-            {files.length ? `${files.length}枚を読み取る` : '読み取る'}
+          <button disabled={busy || !files.length || unread <= 0} onClick={readImages}>
+            {ms && unread > 0 ? `続きを読み取る(${ms.length + 1}枚目から)` : files.length ? `${files.length}枚を読み取る` : '読み取る'}
           </button>
         </section>
       )}
 
       {msg && <p className="msg" role="status">{msg}</p>}
+      {detail && (
+        <details className="detail">
+          <summary>エラーの詳細</summary>
+          <pre>{detail}</pre>
+        </details>
+      )}
 
       {m && names && (
         <section>
           <h2>確認と修正</h2>
           {ms.length > 1 && (
             <div className="tabs">
-              {ms.map((_, i) => (
-                <button key={i} aria-pressed={i === cur} onClick={() => setCur(i)}>{i + 1}試合目</button>
+              {ms.map((x, i) => (
+                <button key={i} aria-pressed={i === cur} onClick={() => setCur(i)}>{i + 1}試合目{x.written ? ' ✓' : ''}</button>
               ))}
             </div>
           )}
@@ -216,24 +325,25 @@ export default function App() {
 
           <div className="meta">
             <label>
-              ステージ
+              <Lab text="ステージ" help={HELP.stage} />
               <Select value={m.stage} options={lay.stages} onChange={(v) => setM({ ...m, stage: v })} />
             </label>
             <label>
-              勝利チーム
+              <Lab text="勝利チーム" help={HELP.winner} />
               <select value={m.winner} onChange={(e) => setWinner(e.target.value)}>
                 {TEAMS.map((t) => <option key={t}>{t}</option>)}
               </select>
             </label>
-            <Num label="試合時間(分)" value={m.minutes} onChange={(v) => setM({ ...m, minutes: v })} />
-            <Num label="試合時間(秒)" value={m.seconds} onChange={(v) => setM({ ...m, seconds: v })} />
+            <Num label="試合時間(分)" help={HELP.minutes} value={m.minutes} onChange={(v) => setM({ ...m, minutes: v })} />
+            <Num label="試合時間(秒)" help={HELP.seconds} value={m.seconds} onChange={(v) => setM({ ...m, seconds: v })} />
           </div>
 
           {m.players
             .map((p, i) => ({ p, i }))
             .sort((a, b) => teamOf(a.p, m.winner) - teamOf(b.p, m.winner) || a.i - b.i)
-            .map(({ p, i }) => {
+            .map(({ p, i }, k) => {
               const t = teamOf(p, m.winner);
+              const h = (key) => (k === 0 ? HELP[key] : undefined); // 「?」は最初のカードにだけ付ける
               return (
                 <div className={`card t${t}`} key={i}>
                   <div className="who">
@@ -243,20 +353,23 @@ export default function App() {
                   </div>
                   <div className="pair">
                     <label>
-                      メンバー
+                      <Lab text="メンバー" help={h('who')} />
                       <Select value={p.who} options={[names.alpha, names.bravo][t].filter(Boolean)} onChange={(v) => setP(i, { who: v })} />
                     </label>
                     <label>
-                      ブキ
+                      <Lab text="ブキ" help={h('weapon')} />
                       <Select value={p.weapon} options={lay.weapons} blank="未入力" onChange={(v) => setP(i, { weapon: v })} />
                     </label>
                   </div>
                   <div className="nums">
-                    <Num label="キル" value={p.kills} onChange={(v) => setP(i, { kills: v })} />
-                    <Num label="アシスト" value={p.assists} onChange={(v) => setP(i, { assists: v })} />
-                    <span className="num">トドメ<output>{(num(p.kills) ?? 0) - (num(p.assists) ?? 0)}</output></span>
-                    <Num label="デス" value={p.deaths} onChange={(v) => setP(i, { deaths: v })} />
-                    <Num label="塗り" value={p.paint} onChange={(v) => setP(i, { paint: v })} />
+                    <Num label="キル" help={h('kills')} value={p.kills} onChange={(v) => setP(i, { kills: v })} />
+                    <Num label="アシスト" help={h('assists')} value={p.assists} onChange={(v) => setP(i, { assists: v })} />
+                    <span className="num">
+                      <Lab text="トドメ" help={h('finish')} />
+                      <output>{(num(p.kills) ?? 0) - (num(p.assists) ?? 0)}</output>
+                    </span>
+                    <Num label="デス" help={h('deaths')} value={p.deaths} onChange={(v) => setP(i, { deaths: v })} />
+                    <Num label="塗り" help={h('paint')} value={p.paint} onChange={(v) => setP(i, { paint: v })} />
                   </div>
                 </div>
               );
@@ -266,9 +379,10 @@ export default function App() {
 
       {ms && (
         <section>
+          {unread > 0 && <p className="msg">読み取り済みの{ms.length}試合分だけ、先に書き込むこともできます(残りの{unread}枚は未読み取りのまま残ります)。</p>}
           {problems.map((t) => <p className="warn" key={t}>{t}</p>)}
           <button className="primary" disabled={busy || problems.length > 0} onClick={write}>
-            {ms.length}試合分をシートに書き込む
+            {plan ? `書き込みを続ける(あと${ms.filter((x) => !x.written).length}試合)` : `${ms.length}試合分をシートに書き込む`}
           </button>
         </section>
       )}

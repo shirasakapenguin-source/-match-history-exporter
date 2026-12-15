@@ -63,3 +63,19 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .tabs button { width: auto; margin: 0; padding: 6px 12px; }
 .tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ヘルプ(?マーク) */
+.lab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.help { position: relative; display: inline-block; }
+button.q { width: 18px; height: 18px; margin: 0; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; color: var(--dim); }
+.tip { position: absolute; z-index: 20; left: 0; top: calc(100% + 6px); width: min(280px, 80vw); padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); color: var(--text); font-size: 13px; font-weight: 400; line-height: 1.5; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+@media (max-width: 600px) {
+  .tip { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; }
+}
+
+/* 使い方・エラーの詳細 */
+.guide ol { margin: 8px 0 0; padding-left: 20px; }
+.guide p { margin: 8px 0 0; font-size: 13px; color: var(--dim); }
+details.detail { background: none; border: 0; padding: 0; margin: -8px 4px 16px; }
+.detail summary { font-weight: 400; font-size: 13px; color: var(--dim); }
+.detail pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; color: var(--dim); margin: 6px 0 0; }
