@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { call, toBase64 } from './api.js';
 
 // GASのURL
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbxRA7sndEmMqoo4yFv_Ysp9gKYhAPRHUHaAZwzkxdlzESJey4uO8rwCkI4m3GCVUvu31g/exec';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbx-c2hqHPVB3fqW1ibeF1cf93nU5gXVYAbqS5IG9kftlXvAta7ajFDSXc8gzeQ1vyeNPQ/exec';
 
 // 0=左側(A〜G列) 1=右側(H〜N列)。シートの「勝利チーム」欄と同じ表記にする
 const TEAMS = ['アルファ', 'ブラボー'];
@@ -19,6 +19,7 @@ const HELP = {
   winner: '勝ったのがアルファかブラボーかを選びます。切り替えると、チーム分けとメンバーの割り当てがやり直されます。',
   minutes: '試合時間の「分」です。結果画面の下に出ている時間(例: 4:03)の、4の部分です。空のままだと、シート側のキル/分などが計算できずエラーになります。',
   seconds: '試合時間の「秒」です。「4:03」なら3です。',
+  today: '本日の結果です。シートの試合ごとの勝利チームを数えて、勝ち数が多いチームを候補にします。同じ数のときは、手で選んでください。書き込むと、シートの「本日の戦績」にある「勝利チーム」の欄に入ります。',
   names: 'シートの名前欄が空のときに、ここで名前を決めます。決めた名前は、確認画面の「メンバー」の選択肢になります。シートに書き込みたいときは、下のボタンを押してください(すでに入っている名前や数式は変えません)。',
 };
 
@@ -167,6 +168,7 @@ export default function App() {
   const [sec, setSec] = useState(0); // 処理中の経過秒数
   const [helpOpen, setHelpOpen] = useState(null); // 開いている説明 { id, pinned }
   const [zoom, setZoom] = useState(false); // スクショの拡大表示
+  const [todayPick, setTodayPick] = useState(null); // 本日の勝利チームを手で選んだ値(null なら候補のまま)
   const [local, setLocal] = useState(() => load('localNames', { alpha: ['', '', '', ''], bravo: ['', '', '', ''] })); // アプリ側で決めた名前
 
   // 処理中は経過秒数を数え、ページを閉じようとしたら確認を出す(途中で閉じると読み取り結果が消えるため)
@@ -207,6 +209,10 @@ export default function App() {
   };
   const hasBlank = base && [...base.alpha, ...base.bravo].some((n) => !n); // シートの名前欄に空の枠がある
   const unnamed = names && [...names.alpha, ...names.bravo].some((n) => !n); // アプリ側で決めても、まだ空の枠がある
+  // 本日の勝利チーム: シートの試合ごとの勝利チームを数えて、勝ち数が多い方を候補にする
+  const wins = TEAMS.map((t) => (lay ? lay.blocks.filter((b) => b.winner === t).length : 0));
+  const suggest = wins[0] > wins[1] ? TEAMS[0] : wins[1] > wins[0] ? TEAMS[1] : '';
+  const chosen = todayPick ?? suggest;
   const fillable = base && ['alpha', 'bravo'].some((k) => base[k].some((n, i) => !n && local[k][i]));
   const m = ms?.[cur];
   const setM = (next) => setMs(ms.map((x, i) => (i === cur ? next : x)));
@@ -228,6 +234,7 @@ export default function App() {
   const pick = (d) => {
     setLay(d);
     setRow(d.blocks.find((b) => !b.filled)?.row ?? 'end');
+    setTodayPick(null);
   };
 
   const loadSheet = () => run('シートを読み込み中', async () => {
@@ -259,6 +266,18 @@ export default function App() {
         (d.skipped.length ? `\n${d.skipped.join('、')} には値か数式が入っているため、書き込んでいません。` : '');
     } catch (e) {
       return fail(e, '名前の書き込みに失敗しました。時間をおいて再度お試しください。');
+    }
+  });
+
+  // 「本日の戦績」の勝利チーム欄に書き込む
+  const writeToday = () => run('本日の勝利チームを書き込み中', async () => {
+    try {
+      const d = await call(cfg, 'setTodayWinner', { winner: chosen });
+      setLay(d);
+      setTodayPick(null);
+      return `本日の勝利チームを「${chosen}」にしました(シートの${d.summary.row}行目)`;
+    } catch (e) {
+      return fail(e, '本日の勝利チームの書き込みに失敗しました。時間をおいて再度お試しください。');
     }
   });
 
@@ -349,7 +368,13 @@ export default function App() {
     setPlan(null);
     setFiles(rest);
     let tail = '';
-    try { pick(await call(cfg, 'layout')); } catch { tail = '\nシートの再読み込みに失敗しました。もう一度「シートを読み込む」を押してください。'; }
+    try {
+      const d = await call(cfg, 'layout');
+      pick(d);
+      if (d.summary) tail = '\n下の「本日の勝利チーム」も確認してください。';
+    } catch {
+      tail = '\nシートの再読み込みに失敗しました。もう一度「シートを読み込む」を押してください。';
+    }
     return `${ms.length}試合分を書き込みました` +
       (rest.length ? `\n残り${rest.length}枚は未読み取りです。「読み取る」を押して続けてください。` : '') +
       tail +
@@ -368,6 +393,7 @@ export default function App() {
           <li>スクショを選んで、「読み取る」を押します(複数枚OK。1枚が1試合分)</li>
           <li>確認画面で、勝利チーム・メンバー・ブキ・試合時間を確かめて直します</li>
           <li>「シートに書き込む」を押します</li>
+          <li>最後に、「本日の勝利チーム」を確認して、書き込みます(勝ち数が多いチームが候補です)</li>
         </ol>
         <p>各項目の横の「?」を押すと(パソコンならマウスを乗せると)、説明が出ます。確認画面のスクショは、タップすると拡大できます。途中で失敗しても、読み取れた分・書き込めた分は残るので、続きから再開できます。</p>
       </details>
@@ -518,6 +544,23 @@ export default function App() {
           </button>
         </section>
       )}
+      {lay?.summary && (
+        <section>
+          <h2><Lab text="本日の勝利チーム" help={HELP.today} /></h2>
+          <p className="msg">
+            {wins[0] + wins[1] === 0
+              ? 'シートに、勝利チームが入った試合がまだありません。'
+              : `シートの試合ごとの勝利チームを数えると、${TEAMS[0]} ${wins[0]}勝・${TEAMS[1]} ${wins[1]}勝です。${suggest ? `勝ち数が多い${suggest}が候補です。` : '同じ数なので、手で選んでください。'}`}
+          </p>
+          <label className="field">
+            <Lab text="本日の勝利チーム" />
+            <Select value={chosen} options={TEAMS} onChange={setTodayPick} />
+          </label>
+          <p className="hint">シートの今の値: {lay.summary.value || '(空)'}({lay.summary.row}行目)</p>
+          <button className="primary" disabled={busy || !chosen} onClick={writeToday}>本日の勝利チームをシートに書き込む</button>
+        </section>
+      )}
+
       {zoom && m?.preview && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="スクショの拡大表示" onClick={() => setZoom(false)}>
           <button type="button" className="lightbox-close" autoFocus onClick={() => setZoom(false)}>閉じる</button>

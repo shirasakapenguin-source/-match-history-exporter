@@ -1,8 +1,8 @@
 // この文言を含むエラーは、そのまま画面に出す(自分で直せるもの)。それ以外は画面では定型文にして、詳細は折りたたみで見せる
-const SHOWN_AS_IS = /合言葉|シートが見つかりません|許可されていません|ブロックが見つかりません|AI_API_KEY|設定を全部/;
+const SHOWN_AS_IS = /合言葉|シートが見つかりません|許可されていません|ブロックが見つかりません|AI_API_KEY|設定を全部|本日の戦績|選択肢にありません|勝利チームが選ばれていません/;
 
 // スプレッドシートを触る操作。ここで起きたエラーは、シート側の原因として扱う
-const SHEET_ACTIONS = ['layout', 'write', 'addBlocks', 'setNames'];
+const SHEET_ACTIONS = ['layout', 'write', 'addBlocks', 'setNames', 'setTodayWinner'];
 
 const apiError = (message, shown, detail = message) => Object.assign(new Error(message), { userFacing: shown, detail });
 

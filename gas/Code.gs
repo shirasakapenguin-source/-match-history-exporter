@@ -8,6 +8,8 @@
 const C = {
   labelCol: 2, // ブロック先頭行に「ステージ」と書いてある列(B列)
   stage: 3, winner: 5, minutes: 7, seconds: 9, // 先頭行の入力セル(C, E, G, I列)
+  todayLabel: '本日の戦績', // A列にこの文字がある行が、1日の集計の先頭行
+  todayWinner: 3, // その行の「勝利チーム」入力欄(C列)
   blockRows: 6, // 1試合ブロックの行数(ステージ行・項目名行・選手4人)
   firstPlayer: 2, // 選手1人目は先頭行の2行下。以降1人1行で4人
   left: { name: 1, weapon: 2, kills: 3, assists: 4, deaths: 6, paint: 7 }, // アルファ側(A〜G列)
@@ -26,7 +28,7 @@ function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
     if (!prop_('TOKEN') || req.token !== prop_('TOKEN')) throw new Error('合言葉が違います');
-    const fn = { layout: layout_, parse: parse_, write: write_, addBlocks: addBlocks_, setNames: setNames_ }[req.action];
+    const fn = { layout: layout_, parse: parse_, write: write_, addBlocks: addBlocks_, setNames: setNames_, setTodayWinner: setTodayWinner_ }[req.action];
     if (!fn) throw new Error('不明な操作です: ' + req.action);
     return json_({ ok: true, data: fn(req) });
   } catch (err) {
@@ -56,6 +58,7 @@ function options_(cell) {
 // シート内の試合ブロック(B列に「ステージ」がある行から始まる)を全部探す
 function blocksOf_(sh) {
   const labels = sh.getRange(1, C.labelCol, sh.getLastRow(), 1).getValues().flat();
+  const winners = sh.getRange(1, C.winner, labels.length, 1).getValues().flat();
   const blocks = [];
   labels.forEach((v, i) => {
     if (v !== 'ステージ') return;
@@ -63,6 +66,7 @@ function blocksOf_(sh) {
     const col = (c) => sh.getRange(top, c, 4, 1).getValues().flat();
     blocks.push({
       row: r,
+      winner: winners[i],
       filled: col(C.left.kills).concat(col(C.right.kills)).some((x) => x !== ''),
       alpha: col(C.left.name),
       bravo: col(C.right.name),
@@ -81,6 +85,7 @@ function layout_(req) {
     blocks: blocks,
     stages: options_(sh.getRange(first.row, C.stage)),
     weapons: options_(sh.getRange(first.row + C.firstPlayer, C.left.weapon)),
+    summary: summaryOf_(sh),
   };
 }
 
@@ -301,4 +306,40 @@ function setNames_(req) {
   out.written = written;
   out.skipped = skipped;
   return out;
+}
+
+// 「本日の戦績」の行(A列に「本日の戦績」とある行)と、その勝利チーム欄の今の値・選択肢を返す。なければ null
+function summaryOf_(sh) {
+  const col = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().flat();
+  const i = col.indexOf(C.todayLabel);
+  if (i < 0) return null;
+  const cell = sh.getRange(i + 1, C.todayWinner);
+  return { row: i + 1, value: cell.getValue(), options: options_(cell) };
+}
+
+// 「本日の戦績」の勝利チーム欄に書き込む。選択肢にない値や、欄に数式があるときは書き込まない
+function setTodayWinner_(req) {
+  const sh = sheet_(req);
+  const win = String(req.winner || '');
+  if (!win) throw new Error('勝利チームが選ばれていません');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sum = summaryOf_(sh);
+    if (!sum) throw new Error('「本日の戦績」の行が見つかりません(A列に「本日の戦績」と書かれた行が必要です)');
+    if (sum.options.length && sum.options.indexOf(win) < 0) {
+      throw new Error('「' + win + '」は、本日の戦績の勝利チーム欄の選択肢にありません: ' + sum.options.join(' / '));
+    }
+    const cell = sh.getRange(sum.row, C.todayWinner);
+    if (cell.getFormula() !== '') throw new Error('本日の戦績の勝利チーム欄(' + cell.getA1Notation() + ')に数式が入っているため、書き込めません');
+    try {
+      cell.setValue(win);
+    } catch (e) {
+      throw new Error('セル ' + cell.getA1Notation() + ' に書き込めません: ' + e.message);
+    }
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  return layout_(req);
 }
