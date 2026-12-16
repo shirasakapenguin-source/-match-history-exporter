@@ -212,7 +212,8 @@ export default function App() {
   // 本日の勝利チーム: シートの試合ごとの勝利チームを数えて、勝ち数が多い方を候補にする
   const wins = TEAMS.map((t) => (lay ? lay.blocks.filter((b) => b.winner === t).length : 0));
   const suggest = wins[0] > wins[1] ? TEAMS[0] : wins[1] > wins[0] ? TEAMS[1] : '';
-  const chosen = todayPick ?? suggest;
+  const current = TEAMS.includes(lay?.summary?.value) ? lay.summary.value : ''; // シートに入力済みの勝利チーム
+  const chosen = todayPick ?? (suggest || current); // 勝ち数が同じ(または0勝)のときは、入力済みの値を選んでおく
   const fillable = base && ['alpha', 'bravo'].some((k) => base[k].some((n, i) => !n && local[k][i]));
   const m = ms?.[cur];
   const setM = (next) => setMs(ms.map((x, i) => (i === cur ? next : x)));
@@ -550,13 +551,16 @@ export default function App() {
           <p className="msg">
             {wins[0] + wins[1] === 0
               ? 'シートに、勝利チームが入った試合がまだありません。'
-              : `シートの試合ごとの勝利チームを数えると、${TEAMS[0]} ${wins[0]}勝・${TEAMS[1]} ${wins[1]}勝です。${suggest ? `勝ち数が多い${suggest}が候補です。` : '同じ数なので、手で選んでください。'}`}
+              : `シートの試合ごとの勝利チームを数えると、${TEAMS[0]} ${wins[0]}勝・${TEAMS[1]} ${wins[1]}勝です。${suggest ? `勝ち数が多い${suggest}が候補です。` : current ? '同じ数なので、シートに入っている値を選んでいます。' : '同じ数なので、手で選んでください。'}`}
           </p>
           <label className="field">
             <Lab text="本日の勝利チーム" />
             <Select value={chosen} options={TEAMS} onChange={setTodayPick} />
           </label>
           <p className="hint">シートの今の値: {lay.summary.value || '(空)'}({lay.summary.row}行目)</p>
+          {current && suggest && current !== suggest && (
+            <p className="warn">シートの今の値({current})と、勝ち数が多いチーム({suggest})が違います。書き込むと、選んでいるチームに変わります。</p>
+          )}
           <button className="primary" disabled={busy || !chosen} onClick={writeToday}>本日の勝利チームをシートに書き込む</button>
         </section>
       )}
