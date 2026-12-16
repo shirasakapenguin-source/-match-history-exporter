@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { call, toBase64 } from './api.js';
 
 // GASのURL
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbx-c2hqHPVB3fqW1ibeF1cf93nU5gXVYAbqS5IG9kftlXvAta7ajFDSXc8gzeQ1vyeNPQ/exec';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbwalPO0xDLdpIyUxzhs1Kce2M1-9cCGH9HXrHv12y8hmchFGdhZSk6TQ1htVr2_e-ev0g/exec';
 
 // 0=左側(A〜G列) 1=右側(H〜N列)。シートの「勝利チーム」欄と同じ表記にする
 const TEAMS = ['アルファ', 'ブラボー'];
